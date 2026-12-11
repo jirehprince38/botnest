@@ -1,0 +1,22 @@
+[Unit]
+Description=BOTNEST Node Agent
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=botnest
+Group=docker
+WorkingDirectory=/opt/botnest-agent
+EnvironmentFile=/opt/botnest-agent/.env
+ExecStart=/usr/bin/node /opt/botnest-agent/index.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/botnest
+
+[Install]
+WantedBy=multi-user.target
