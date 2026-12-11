@@ -7,7 +7,6 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-
 enum Role {
   USER
   ADMIN
@@ -54,4 +53,221 @@ enum CommandStatus {
   DELIVERED
   SUCCEEDED
   FAILED
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String
+  passwordHash String
+  role         Role       @default(USER)
+  status       UserStatus @default(ACTIVE)
+  maxBots      Int        @default(3)
+  maxMemoryMb  Int        @default(1024)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+
+  sessions Session[]
+  bots     BotInstance[]
+  activity ActivityLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  ip        String?
+  userAgent String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Node {
+  id              String    @id @default(cuid())
+  name            String    @unique
+  location        String
+  ipAddress       String
+  totalCpu        Int
+  totalRamMb      Int
+  diskGb          Int
+  mode            NodeMode  @default(ACTIVE)
+  cpuUsage        Float     @default(0)
+  ramUsedMb       Int       @default(0)
+  diskUsedGb      Float     @default(0)
+  lastHeartbeatAt DateTime?
+  agentVersion    String?
+  agentInfo       Json?
+  containers      Json      @default("[]")
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  credential  NodeCredential?
+  heartbeats  NodeHeartbeat[]
+  commands    NodeCommand[]
+  bots        BotInstance[]
+  allocations BotAllocation[]
+
+  @@index([mode])
+}
+
+model NodeCredential {
+  id           String   @id @default(cuid())
+  nodeId       String   @unique
+  secretHash   String
+  secretPrefix String
+  rotatedAt    DateTime @default(now())
+  createdAt    DateTime @default(now())
+  node         Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+}
+
+model NodeHeartbeat {
+  id             String   @id @default(cuid())
+  nodeId         String
+  cpuUsage       Float
+  ramUsedMb      Int
+  diskUsedGb     Float
+  containerCount Int
+  createdAt      DateTime @default(now())
+  node           Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@index([nodeId, createdAt])
+}
+
+model NodeCommand {
+  id          String        @id @default(cuid())
+  nodeId      String
+  botId       String?
+  type        CommandType
+  status      CommandStatus @default(PENDING)
+  error       String?
+  createdAt   DateTime      @default(now())
+  deliveredAt DateTime?
+  completedAt DateTime?
+  node        Node          @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@index([nodeId, status])
+  @@index([botId])
+}
+
+model BotInstance {
+  id             String    @id @default(cuid())
+  name           String
+  ownerId        String
+  nodeId         String
+  runtime        Runtime   @default(NODEJS_20)
+  startupFile    String    @default("index.js")
+  envEncrypted   String?
+  status         BotStatus @default(CREATED)
+  deployed       Boolean   @default(false)
+  cpuPercent     Float     @default(0)
+  memoryUsageMb  Float     @default(0)
+  startedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  owner      User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  node       Node           @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+  allocation BotAllocation?
+  files      BotFile[]
+  logs       BotLog[]
+  backups    Backup[]
+
+  @@unique([ownerId, name])
+  @@index([nodeId])
+  @@index([status])
+}
+
+model BotAllocation {
+  id       String @id @default(cuid())
+  botId    String @unique
+  nodeId   String
+  memoryMb Int
+  cpuLimit Float
+  bot      BotInstance @relation(fields: [botId], references: [id], onDelete: Cascade)
+  node     Node        @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+
+  @@index([nodeId])
+}
+
+model BotFile {
+  id      String      @id @default(cuid())
+  botId   String
+  path    String
+  content String
+  size    Int
+  bot     BotInstance @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@unique([botId, path])
+}
+
+model BotLog {
+  id     Int         @id @default(autoincrement())
+  botId  String
+  stream String
+  line   String
+  ts     DateTime    @default(now())
+  bot    BotInstance @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, id])
+}
+
+model Backup {
+  id        String      @id @default(cuid())
+  botId     String
+  name      String
+  sizeBytes Int
+  data      Json
+  createdAt DateTime    @default(now())
+  bot       BotInstance @relation(fields: [botId], references: [id], onDelete: Cascade)
+
+  @@index([botId, createdAt])
+}
+
+model ActivityLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  targetType String?
+  targetId   String?
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([targetId])
+  @@index([createdAt])
+}
+
+model Announcement {
+  id        String   @id @default(cuid())
+  title     String
+  body      String
+  level     String   @default("INFO")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@index([active, createdAt])
+}
+
+model HostingSettings {
+  id                   Int     @id @default(1)
+  maintenanceMode      Boolean @default(false)
+  registrationsEnabled Boolean @default(true)
+  deploymentsEnabled   Boolean @default(true)
+  hostingStatus        String  @default("OPERATIONAL")
+  statusMessage        String  @default("")
+  defaultMaxBots       Int     @default(3)
+  defaultMaxMemoryMb   Int     @default(1024)
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
 }
